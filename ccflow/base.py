@@ -210,14 +210,14 @@ class BaseModel(PydanticBaseModel, _RegistryMixin, metaclass=_SerializeAsAnyMeta
         # Override the method from pydantic's base class so as not to include private attributes,
         # which was a change made in V2 (https://docs.pydantic.dev/latest/migration/)
         if isinstance(other, BaseModel):
+            return NotImplemented
+        else:
             # When comparing instances of generic types for equality, as long as all field values are equal,
             # only require their generic origin types to be equal, rather than exact type equality.
             # This prevents headaches like MyGeneric(x=1) != MyGeneric[Any](x=1).
             self_type = self.__pydantic_generic_metadata__["origin"] or self.__class__
             other_type = other.__pydantic_generic_metadata__["origin"] or other.__class__
             return self_type == other_type and self.__dict__ == other.__dict__
-        else:
-            return NotImplemented  # delegate to the other item in the comparison
 
     def get_widget(
         self,
