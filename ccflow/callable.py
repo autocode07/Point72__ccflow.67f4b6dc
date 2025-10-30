@@ -82,20 +82,6 @@ class _CallableModel(BaseModel, abc.ABC):
     meta: MetaData = Field(default_factory=MetaData)
 
     @model_validator(mode="after")
-    def _check_decorator(self):
-        call = self.__call__
-        if self.model_config["validate_decorator"] and not hasattr(call, "__wrapped__") and getattr(call, "__name__", "") != "Flow.call":
-            raise ValueError("__call__ function of CallableModel must be wrapped with the Flow.call decorator")
-
-        if (
-            self.model_config["validate_decorator"]
-            and not hasattr(self.__deps__, "__wrapped__")
-            and getattr(self.__deps__, "__name__", "") != "Flow.deps"
-        ):
-            raise ValueError("__deps__ function of CallableModel must be wrapped with the Flow.deps decorator")
-        return self
-
-    @model_validator(mode="after")
     def _check_signature(self):
         sig_call = _cached_signature(self.__class__.__call__)
         if len(sig_call.parameters) != 2 or "context" not in sig_call.parameters:  # ("self", "context")
