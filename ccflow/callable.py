@@ -81,40 +81,19 @@ class _CallableModel(BaseModel, abc.ABC):
     )
     meta: MetaData = Field(default_factory=MetaData)
 
-    @model_validator(mode="after")
-    def _check_decorator(self):
-        call = self.__call__
-        if self.model_config["validate_decorator"] and not hasattr(call, "__wrapped__") and getattr(call, "__name__", "") != "Flow.call":
-            raise ValueError("__call__ function of CallableModel must be wrapped with the Flow.call decorator")
+    @property
+    def result_type(self) -> Type[ResultType]:
+        """Return the result type for the model.
 
-        if (
-            self.model_config["validate_decorator"]
-            and not hasattr(self.__deps__, "__wrapped__")
-            and getattr(self.__deps__, "__name__", "") != "Flow.deps"
-        ):
-            raise ValueError("__deps__ function of CallableModel must be wrapped with the Flow.deps decorator")
-        return self
-
-    @model_validator(mode="after")
-    def _check_signature(self):
-        sig_call = _cached_signature(self.__class__.__call__)
-        if len(sig_call.parameters) != 2 or "context" not in sig_call.parameters:  # ("self", "context")
-            raise ValueError("__call__ method must take a single argument, named 'context'")
-
-        sig_deps = _cached_signature(self.__class__.__deps__)
-        if len(sig_deps.parameters) != 2 or "context" not in sig_deps.parameters:
-            raise ValueError("__deps__ method must take a single argument, named 'context'")
-
-        if self.__class__.__deps__ is not CallableModel.__deps__:
-            type_call_arg = _cached_signature(self.__class__.__call__).parameters["context"].annotation
-            type_deps_arg = _cached_signature(self.__class__.__deps__).parameters["context"].annotation
-            if type_call_arg is not type_deps_arg:
-                err_msg_type_mismatch = (
-                    f"The type of the context accepted by __deps__ {type_deps_arg} " f"must match that accepted by __call__ {type_call_arg}!"
-                )
-                raise ValueError(err_msg_type_mismatch)
-
-        return self
+        By default, it reads the value from the function signature (if a concrete value is provided),
+        otherwise the implementation needs to be overridden.
+        """
+        typ = _cached_signature(self.__class__.__call__).return_annotation
+        if typ is Signature.empty:
+            raise TypeError("Must either define a return type annotation on __call__ or implement 'result_type'")
+        if not issubclass(typ, ResultBase):
+            raise TypeError("Return type declared in signature of __call__ must be a subclass of ResultBase (i.e. GenericResult)")
+        return typ
 
     @property
     def context_type(self) -> Type[ContextType]:
@@ -131,19 +110,19 @@ class _CallableModel(BaseModel, abc.ABC):
 
         return typ
 
-    @property
-    def result_type(self) -> Type[ResultType]:
-        """Return the result type for the model.
+    @model_validator(mode="after")
+    def _check_decorator(self):
+        call = self.__call__
+        if self.model_config["validate_decorator"] and not hasattr(call, "__wrapped__") and getattr(call, "__name__", "") != "Flow.call":
+            raise ValueError("__call__ function of CallableModel must be wrapped with the Flow.call decorator")
 
-        By default, it reads the value from the function signature (if a concrete value is provided),
-        otherwise the implementation needs to be overridden.
-        """
-        typ = _cached_signature(self.__class__.__call__).return_annotation
-        if typ is Signature.empty:
-            raise TypeError("Must either define a return type annotation on __call__ or implement 'result_type'")
-        if not issubclass(typ, ResultBase):
-            raise TypeError("Return type declared in signature of __call__ must be a subclass of ResultBase (i.e. GenericResult)")
-        return typ
+        if (
+            self.model_config["validate_decorator"]
+            and not hasattr(self.__deps__, "__wrapped__")
+            and getattr(self.__deps__, "__name__", "") != "Flow.deps"
+        ):
+            raise ValueError("__deps__ function of CallableModel must be wrapped with the Flow.deps decorator")
+        return self
 
     @abc.abstractmethod
     def __call__(self, context: ContextType) -> ResultType:
@@ -167,6 +146,27 @@ class _CallableModel(BaseModel, abc.ABC):
 
         Implementations should be decorated with Flow.call.
         """
+
+    @model_validator(mode="after")
+    def _check_signature(self):
+        sig_call = _cached_signature(self.__class__.__call__)
+        if len(sig_call.parameters) != 2 or "context" not in sig_call.parameters:  # ("self", "context")
+            raise ValueError("__call__ method must take a single argument, named 'context'")
+
+        sig_deps = _cached_signature(self.__class__.__deps__)
+        if len(sig_deps.parameters) != 2 or "context" not in sig_deps.parameters:
+            raise ValueError("__deps__ method must take a single argument, named 'context'")
+
+        if self.__class__.__deps__ is not CallableModel.__deps__:
+            type_call_arg = _cached_signature(self.__class__.__call__).parameters["context"].annotation
+            type_deps_arg = _cached_signature(self.__class__.__deps__).parameters["context"].annotation
+            if type_call_arg is not type_deps_arg:
+                err_msg_type_mismatch = (
+                    f"The type of the context accepted by __deps__ {type_deps_arg} " f"must match that accepted by __call__ {type_call_arg}!"
+                )
+                raise ValueError(err_msg_type_mismatch)
+
+        return self
 
 
 CallableModelType = TypeVar("CallableModelType", bound=_CallableModel)
